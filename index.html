@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>抗菌薬アレルギーチェッカー</title>
+<meta name="claude:search" content="βラクタム系抗菌薬（ペニシリン、セフェム、カルバペネム）とモノバクタムのアレルギー交差リスクを推定する臨床ツール。アレルギーの被疑薬とアレルギーの詳細を入力し、投与したい薬剤を選ぶと、通常投与可・慎重投与・専門的評価が必要・原則回避の4段階の判定を根拠文献つきで示す。左が入力欄、右が判定票とリスク別の抗菌薬一覧。PEN-FASTスコアと側鎖分類表を含む。交差反応性チェッカー、cross-reactivity chartに相当。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 病棟で使う参照ツール。地は静かに、色は判定の4色にだけ語らせる
+   IDEA: 入力側は記入用紙（淡い青緑の面）、判定側は結果票（白い紙）。結果票の色帯が答え
+   PICTURE: 判定票そのもの。薬剤名、判定の色帯、対応、根拠の順
+   COLOUR+TYPE: 手術着の青緑を操作色に。判定色は緑・黄・橙・深紅で明度も変える。IBM Plex Sans JP
+   LAYOUT: 広い画面は左に記入欄（追従）、右に判定と一覧。980px未満は記入→選択→判定→一覧の縦積み */
+:root{color-scheme:light dark;
+ --font:"IBM Plex Sans JP","Hiragino Sans","Yu Gothic","Noto Sans JP",system-ui,sans-serif;
+ --paper:light-dark(#fff,#0e1517);--panel:light-dark(#ecf2f2,#131d21);--field:light-dark(#fff,#19262b);
+ --ink:light-dark(#13212a,#e4ecee);--mut:light-dark(#55666e,#9db0b7);
+ --line:light-dark(#d6dfe0,#27373d);--line2:light-dark(#9aabaf,#4a6068);
+ --acc:light-dark(#0b5563,#6cc4d2);--acc-on:light-dark(#fff,#06262c);--acc-soft:light-dark(#dcecee,#1b373e);
+ --band:light-dark(#0b4a56,#0a333b);
+ --ok:light-dark(#1b7f51,#3fbf83);--ok-on:light-dark(#fff,#052314);--ok-ink:light-dark(#176a43,#74d9a9);
+ --caution:#f2b631;--caution-on:#2b2000;--caution-ink:light-dark(#8a5a00,#f5c95e);
+ --specialist:light-dark(#cf520c,#f08a45);--specialist-on:light-dark(#fff,#2a1200);--specialist-ink:light-dark(#ab4308,#f6a06a);
+ --avoid:light-dark(#a5161f,#d8363c);--avoid-on:#fff;--avoid-ink:light-dark(#a5161f,#ff8f8a);
+ --gut:clamp(16px,2.2vw,28px)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+.t-ok{--tc:var(--ok);--tc-on:var(--ok-on);--tc-ink:var(--ok-ink)}
+.t-caution{--tc:var(--caution);--tc-on:var(--caution-on);--tc-ink:var(--caution-ink)}
+.t-specialist{--tc:var(--specialist);--tc-on:var(--specialist-on);--tc-ink:var(--specialist-ink)}
+.t-avoid{--tc:var(--avoid);--tc-on:var(--avoid-on);--tc-ink:var(--avoid-ink)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 var(--font);overflow-x:clip;-webkit-text-size-adjust:100%}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{line-height:1.35;text-wrap:balance;font-feature-settings:"palt"}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+a{color:var(--acc)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.nb{display:inline-block;white-space:nowrap}
+.ti{width:1em;height:1em;flex:none;color:var(--tc-ink)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* 見出し帯 */
+.top{background:var(--band);color:#fff;padding:20px var(--gut) 18px}
+.top h1{font-size:clamp(23px,2.5vw,30px);letter-spacing:.02em}
+.top p{margin-top:6px;font-size:14px;line-height:1.65;color:rgb(255 255 255/.84);text-wrap:pretty}
+
+/* 骨格 */
+.wrap{display:grid;grid-template-columns:minmax(0,1fr)}
+.side{background:var(--panel);border-bottom:1px solid var(--line)}
+.side-in{padding:22px var(--gut) 26px}
+.res{padding:26px var(--gut) 56px}
+.res>section+section{margin-top:48px}
+@media(min-width:980px){
+ .wrap{grid-template-columns:minmax(380px,430px) minmax(0,1fr)}
+ .side{border-bottom:0;border-right:1px solid var(--line)}
+ .side-in{position:sticky;top:0;max-height:100vh;max-height:100dvh;overflow:auto;scrollbar-width:thin;padding-bottom:32px}
+ .res{padding:28px clamp(24px,3.2vw,48px) 72px}
+ .res>section{max-width:800px}
+}
+
+/* 手順の見出し */
+.step{display:flex;gap:10px;align-items:flex-start;font-size:19px;font-weight:700;margin-bottom:12px}
+.step .no{flex:none;width:27px;height:27px;margin-top:-.5px;border-radius:50%;background:var(--acc);color:var(--acc-on);font-size:15px;line-height:1;display:grid;place-items:center;font-feature-settings:"tnum"}
+.step small{font-size:14px;font-weight:400;color:var(--mut);white-space:nowrap}
+.sec+.sec{margin-top:24px;padding-top:22px;border-top:1px solid var(--line)}
+
+/* 検索欄 */
+.search{position:relative}
+.search input{width:100%;height:48px;border:1px solid var(--line2);border-radius:8px;padding:0 12px 0 40px;font-size:16px;-webkit-appearance:none;appearance:none;
+ background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%237b8d93' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5'/%3E%3Cpath d='m13 13 4 4'/%3E%3C/svg%3E") 13px 50%/18px no-repeat}
+.search input::placeholder{color:var(--mut);opacity:1;font-size:15px}
+.search input::-webkit-search-cancel-button{-webkit-appearance:none}
+.search input:focus{outline:0;border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 28%,transparent)}
+.dd{position:absolute;z-index:5;left:0;right:0;top:52px;background:var(--field);border:1px solid var(--line2);border-radius:8px;max-height:300px;overflow:auto;box-shadow:0 12px 28px -8px rgb(0 0 0/.28);display:none}
+.dd button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:none;padding:8px 14px;min-height:44px}
+.dd button+button{border-top:1px solid var(--line)}
+.dd button.on{background:var(--acc-soft)}
+.dd small{font-size:13px;color:var(--mut);white-space:nowrap}
+.oth{display:inline-block;margin-left:6px;font-size:13px;font-weight:400;line-height:1.4;color:var(--mut);border:1px dashed var(--line2);border-radius:4px;padding:0 5px;white-space:nowrap;vertical-align:1px}
+.ncn{padding:0 20px 14px;font-size:13.5px;color:var(--mut)}
+@media(max-width:560px){.ncn{padding-left:16px;padding-right:16px}}
+.dd .none{padding:12px 14px;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chips:empty{display:none}
+.chip{display:inline-flex;align-items:center;gap:8px;background:var(--field);border:1px solid var(--acc);border-radius:8px;padding:2px 2px 2px 12px;font-size:15px;font-weight:600}
+.chip small{font-size:13px;font-weight:400;color:var(--mut)}
+.chip button{width:34px;height:34px;border:0;background:none;border-radius:6px;font-size:19px;line-height:1;color:var(--mut)}
+
+/* 有害事象の選択 */
+.rx{display:grid;gap:8px}
+.rxg{background:var(--field);border:1px solid var(--line2);border-radius:10px;overflow:hidden}
+.rxg label{display:grid;grid-template-columns:18px minmax(0,1fr);gap:0 11px;padding:9px 12px 10px;cursor:pointer}
+.rxg label+label{border-top:1px solid var(--line)}
+.rxg input{grid-row:1/3;width:18px;height:18px;margin:3px 0 0;accent-color:var(--acc)}
+.rxg b{font-size:15.5px;font-weight:500;line-height:1.5}
+.rxg small{font-size:13px;line-height:1.5;color:var(--mut)}
+.rxg label:has(input:checked){background:var(--acc-soft);box-shadow:inset 3px 0 0 var(--acc)}
+.rxg label:has(input:checked) b{font-weight:700}
+.rxg label:has(:focus-visible){outline:3px solid var(--acc);outline-offset:-3px}
+.rxg input:focus-visible{outline:0}
+
+/* 切り替えボタン */
+.seg{display:inline-flex;vertical-align:middle;border:1px solid var(--line2);border-radius:8px;overflow:hidden;background:var(--field)}
+.seg button{border:0;background:none;min-height:40px;padding:0 14px;font-size:14.5px;white-space:nowrap}
+.seg button+button{border-left:1px solid var(--line2)}
+.seg button[aria-pressed=true]{background:var(--acc);color:var(--acc-on)}
+.seg button:focus-visible{outline-offset:-3px}
+.cf{font-size:15px;line-height:1.7}
+.cf .seg{margin:5px 0 0 8px;line-height:1.5}
+.reset{margin-top:14px;border:1px solid var(--line2);background:none;border-radius:8px;min-height:40px;padding:0 14px;font-size:14.5px}
+
+/* PEN-FAST */
+.pf{margin-top:16px;background:var(--field);border:1px solid var(--line2);border-radius:10px;padding:14px 14px 12px;font-size:14px}
+.pf-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.pf-h b{font-size:16px}
+.pf .sc{font-size:30px;font-weight:700;line-height:1;font-feature-settings:"tnum"}
+.pf .sc small{font-size:14px;font-weight:400;color:var(--mut);margin-left:1px}
+.pf .why{font-size:13px;color:var(--mut)}
+.pf .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:10px}
+.pf .row>span:first-child{min-width:7.5em}
+.pf table{width:100%;border-collapse:collapse;margin-top:14px;font-size:13.5px}
+.pf td{padding:5px 0;border-top:1px solid var(--line)}
+.pf tr:last-child td{border-bottom:1px solid var(--line)}
+.pf td:last-child{text-align:right;white-space:nowrap;font-feature-settings:"tnum"}
+.pfr{margin-top:10px;line-height:1.7}
+.pfx{margin-top:10px;font-size:13px;line-height:1.65;color:var(--mut)}
+.pfx+.pfx{margin-top:4px}
+
+/* 判定票 */
+.note4{margin-top:8px;font-size:14px;color:var(--mut)}
+.hint{margin-top:22px;font-size:15px;color:var(--mut)}
+.hint .ex{margin-top:4px;font-size:14px}
+.hint .kt{margin-top:20px;color:var(--ink);font-weight:700}
+.key{margin:8px 0 0;border-top:1px solid var(--line)}
+.key>div{display:grid;grid-template-columns:11.5em minmax(0,1fr);gap:2px 16px;padding:10px 0;border-bottom:1px solid var(--line)}
+.key dt{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--tc-ink);white-space:nowrap}
+.key dd{margin:0;font-size:14px;line-height:1.65;color:var(--ink)}
+.mt .key{margin:0;border-top:0}.mt .key>div:last-child{border-bottom:0}
+.vd{margin-top:20px;border:1px solid var(--line2);border-radius:14px;background:var(--field);overflow:hidden;box-shadow:0 1px 2px rgb(0 0 0/.05),0 16px 32px -22px rgb(0 0 0/.35)}
+.vd.in{animation:vin .26s ease-out}
+@keyframes vin{from{opacity:0;transform:translateY(8px)}}
+.vd-h{padding:18px 20px 14px}
+.vd-nr{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.vd-x{flex:none;margin-top:1px;border:1px solid var(--line2);background:var(--field);border-radius:8px;min-height:38px;padding:0 14px;font-size:14.5px;color:var(--mut);white-space:nowrap}
+@media(hover:hover){.vd-x:hover{background:var(--acc-soft);color:var(--ink)}}
+.vd-n{font-size:clamp(22px,2.4vw,28px);font-weight:700;line-height:1.35;font-feature-settings:"palt";word-break:keep-all;overflow-wrap:anywhere}
+.vd-m{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-top:6px;font-size:14px;color:var(--mut)}
+.vd-m .ab{font-weight:700;color:var(--ink);letter-spacing:.02em}
+.tg{border:1px solid var(--line2);border-radius:4px;padding:0 7px;font-size:13px;line-height:1.65;white-space:nowrap}
+.vd-t{display:flex;align-items:center;gap:10px;background:var(--tc);color:var(--tc-on);padding:12px 20px;font-size:clamp(21px,2.2vw,25px);font-weight:700;line-height:1.25;font-feature-settings:"palt"}
+.vd-t .ti{color:inherit;width:1.05em;height:1.05em}
+.vd-a{background:color-mix(in srgb,var(--tc) 11%,var(--field));padding:12px 20px 13px;font-size:15.5px}
+.per{padding:2px 20px 14px}
+.pc{padding-top:14px}
+.pc+.pc{margin-top:14px;border-top:1px solid var(--line)}
+.pc h3{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:14px;font-weight:400;color:var(--mut);font-feature-settings:normal}
+.pc h3 b{font-size:16px;color:var(--ink)}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700;color:var(--tc-ink);border:1px solid color-mix(in srgb,var(--tc) 60%,transparent);background:color-mix(in srgb,var(--tc) 10%,var(--field));border-radius:4px;padding:1px 8px;white-space:nowrap}
+.sumy{margin-top:4px}
+.more{margin-top:6px}
+.more>summary{display:inline-flex;align-items:center;gap:8px;cursor:pointer;color:var(--acc);font-size:14.5px;font-weight:600;min-height:40px;list-style:none;border-radius:6px;padding-right:8px}
+.more>summary::-webkit-details-marker{display:none}
+.more>summary::after,.mt summary::after{content:"";flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+.more[open]>summary::after,.mt details[open]>summary::after{transform:translateY(2px) rotate(-135deg)}
+.more ul{margin:2px 0 0;padding-left:1.3em;font-size:15px}
+.more li{margin:6px 0}
+.flag{margin-top:8px;font-size:13.5px;color:var(--mut)}
+.cmp{width:100%;border-collapse:collapse;table-layout:fixed;font-size:14px;margin-top:12px}
+.cmp th,.cmp td{border-top:1px solid var(--line);padding:8px 12px 8px 0;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+.cmp th{font-weight:400;color:var(--mut);width:5.5em;white-space:nowrap}
+.cmp tr:first-child td{font-weight:700;word-break:keep-all}
+.rf{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.rf a{font-size:13px;text-decoration:none;border:1px solid var(--line2);border-radius:4px;padding:1px 8px;white-space:nowrap}
+.rf-l{align-self:center;font-size:13px;color:var(--mut);margin-right:2px;white-space:nowrap}
+
+/* 抗菌薬一覧 */
+.sh{font-size:21px;margin-bottom:14px}
+.flt{display:flex;flex-wrap:wrap;gap:8px 14px;margin-bottom:18px}
+.tf{display:flex;flex-wrap:wrap;gap:6px}
+.tf button{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);background:var(--field);border-radius:8px;min-height:42px;padding:0 12px;font-size:14.5px;white-space:nowrap}
+.tf button[aria-pressed=true]{border-color:var(--tc-ink);background:color-mix(in srgb,var(--tc) 16%,var(--field));box-shadow:inset 0 0 0 1px var(--tc-ink)}
+.grp+.grp{margin-top:22px}
+.grp h3{display:flex;align-items:center;gap:8px;font-size:16.5px;color:var(--tc-ink);margin-bottom:8px}
+.grp h3 .n{font-size:14px;font-weight:400;color:var(--mut)}
+.lst{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));border:1px solid var(--line2);border-left:4px solid var(--tc);border-radius:10px;overflow:hidden;background:var(--field)}
+.lst button{display:grid;grid-template-columns:minmax(0,1fr) auto 2.2em;gap:10px;align-items:center;text-align:left;border:0;background:none;min-height:46px;padding:7px 12px;font-size:15px;line-height:1.4;box-shadow:1px 0 0 var(--line),0 1px 0 var(--line)}
+.lst button:focus-visible{outline-offset:-3px}
+.lst .nm{word-break:keep-all;overflow-wrap:anywhere}
+.lst .ab,.lst .rt{font-size:13px;color:var(--mut);white-space:nowrap}
+.lst .rt{text-align:right}
+.lst button[aria-current=true]{background:var(--acc-soft);font-weight:700;box-shadow:inset 3px 0 0 var(--acc),1px 0 0 var(--line),0 1px 0 var(--line)}
+
+/* 根拠文献・考え方 */
+.ev .lead{font-size:13.5px;color:var(--mut);margin:-8px 0 10px}
+.ev ol{list-style:none;margin:0;padding:0;counter-reset:r;font-size:14.5px;line-height:1.6;border-bottom:1px solid var(--line)}
+.ev li{counter-increment:r;position:relative;padding:9px 10px 9px 42px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.ev li::before{content:counter(r);position:absolute;left:8px;top:9px;width:22px;text-align:right;font-weight:700;color:var(--mut);font-feature-settings:"tnum"}
+.ev li.hit{background:var(--acc-soft);box-shadow:inset 3px 0 0 var(--acc)}
+.ev li.hit::before{color:var(--acc)}
+.ev li:target{outline:2px solid var(--acc);outline-offset:-2px}
+.ev li a{white-space:nowrap}
+.ra{display:inline-flex;flex-wrap:wrap;gap:6px;margin-left:10px;vertical-align:baseline}
+.rb{font-size:13px;line-height:1.6;border:1px solid var(--line2);background:var(--field);border-radius:4px;padding:0 8px;color:var(--acc);text-decoration:none;white-space:nowrap}
+@media(hover:hover){.rb:hover{background:var(--acc-soft)}}
+.lv{display:inline-block;font-size:13px;line-height:1.5;border:1px solid var(--line2);border-radius:4px;padding:0 6px;margin-right:8px;color:var(--mut);white-space:nowrap}
+.mt details{border-top:1px solid var(--line)}
+.mt details:last-of-type{border-bottom:1px solid var(--line)}
+.mt summary{display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;font-weight:700;padding:14px 8px 14px 2px;list-style:none}
+.mt summary::-webkit-details-marker{display:none}
+.mt summary::after{color:var(--mut)}
+.mt .dc{padding:0 2px 18px;font-size:14.5px}
+.mt ul{margin:0;padding-left:1.3em}
+.mt li{margin:6px 0}
+.mt table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.55;margin-top:10px}
+.mt .mx{min-width:600px}
+.mt th,.mt td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+.mt th{background:var(--panel);white-space:nowrap}
+.mt td small{color:var(--mut);font-size:13px}
+#famtbl th:first-child{width:40%}
+.disc{margin-top:22px;font-size:13px;line-height:1.75;color:var(--mut)}
+/* このアプリについて・免責事項（フロート） */
+.about-l{margin-top:8px}
+.about-l button{border:0;background:none;padding:4px 0;color:#fff;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.about-l button:focus-visible{outline-color:#fff}
+dialog.about{width:min(760px,calc(100% - 24px));max-height:calc(100dvh - 48px);margin:auto;padding:0;border:1px solid var(--line2);border-radius:14px;background:var(--paper);color:var(--ink);box-shadow:0 24px 48px -16px rgb(0 0 0/.45);overflow:auto;overscroll-behavior:contain}
+dialog.about::backdrop{background:rgb(0 0 0/.45)}
+body:has(dialog.about[open]){overflow:hidden}
+.ab-h{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 12px 12px 20px;background:var(--paper);border-bottom:1px solid var(--line)}
+.ab-h h2{font-size:18px}
+.ab-h button{flex:none;width:40px;height:40px;border:0;background:none;border-radius:8px;font-size:22px;line-height:1;color:var(--mut)}
+.ab-b{padding:16px 20px 24px}
+.ab-b .sh{font-size:17px;margin-bottom:8px}
+.ab-lead{font-size:15px;line-height:1.7;margin-bottom:20px;text-wrap:pretty}
+@media(hover:hover){.ab-h button:hover{background:var(--acc-soft);color:var(--ink)}}
+/* ポインタがあるときだけホバー表示（タッチ端末で色が残らないように） */
+@media(hover:hover){
+ .dd button:hover,.chip button:hover,.lst button:hover,.rf a:hover{background:var(--acc-soft)}
+ .chip button:hover{color:var(--ink)}
+ .rxg label:not(:has(input:checked)):hover,.seg button:not([aria-pressed=true]):hover{background:color-mix(in srgb,var(--acc-soft) 50%,var(--field))}
+ .reset:hover{background:var(--field)}
+ .tf button:not([aria-pressed=true]):hover{background:color-mix(in srgb,var(--tc) 8%,var(--field))}
+}
+@media(max-width:560px){
+ .key>div{grid-template-columns:1fr}
+ .search input{padding-left:12px;background-image:none}
+ .vd-h,.vd-t,.vd-a{padding-left:16px;padding-right:16px}.per{padding-left:16px;padding-right:16px}
+}
+</style>
+</head>
+<body>
+<header class="top">
+ <h1>抗菌薬アレルギーチェッカー</h1>
+ <p class="about-l"><button type="button" id="about-open" aria-haspopup="dialog">このアプリについて・免責事項</button></p>
+</header>
+
+<main class="wrap">
+<aside class="side"><div class="side-in">
+ <section class="sec">
+  <h2 class="step"><span class="no">1</span><span>アレルギーの被疑薬<small>（一般名。複数可）</small></span></h2>
+  <div class="search">
+   <input id="q" type="search" placeholder="薬剤名・略号で検索（例：アモキシシリン, CTRX）" autocomplete="off" aria-label="アレルギーの被疑薬を検索">
+   <div class="dd" id="dd" role="listbox"></div>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div><button class="reset" id="reset" type="button">すべてクリア</button></div>
+ </section>
+ <section class="sec">
+  <h2 class="step"><span class="no">2</span><span>アレルギーの詳細</span></h2>
+  <div class="rx" id="rx" role="radiogroup" aria-label="アレルギーの詳細"></div>
+ </section>
+</div></aside>
+
+<div class="res">
+<section>
+ <h2 class="step"><span class="no">3</span><span>投与したい薬剤を選択する</span></h2>
+ <div class="search">
+  <input id="q2" type="search" placeholder="薬剤名・略号で検索（例：セフェピム, MEPM）" autocomplete="off" aria-label="投与したい薬剤を検索">
+  <div class="dd" id="dd2" role="listbox"></div>
+ </div>
+ <p class="note4">下の一覧表から選択することもできます。</p>
+ <div id="verdict" aria-live="polite"></div>
+</section>
+
+<section id="drug-list">
+ <h2 class="sh">推定される<span class="nb">アレルギーリスク別</span><span class="nb">抗菌薬一覧</span></h2>
+ <div id="list">
+  <div class="flt"><div class="seg" id="route"><button type="button" data-v="all" aria-pressed="true">すべて</button><button type="button" data-v="iv">注射</button><button type="button" data-v="po">経口</button></div><div class="tf" id="tierf"></div></div>
+  <div id="lst"></div>
+ </div>
+</section>
+
+<section class="ev">
+ <h2 class="sh">根拠文献</h2>
+ <p class="lead">現在の判定で引用されている文献を強調表示しています。</p>
+ <ol id="refs"></ol>
+</section>
+
+<dialog class="about" id="about" aria-labelledby="about-t">
+<div class="ab-h"><h2 id="about-t">このアプリについて・免責事項</h2><button type="button" id="about-close" aria-label="閉じる">×</button></div>
+<section class="mt ab-b">
+ <p class="ab-lead">βラクタム（ペニシリン、セフェム、カルバペネム）、モノバクタム系抗菌薬について、既知のアレルギー歴から交差リスクを推定します。</p>
+ <h2 class="sh">判定の考え方</h2>
+ <details>
+  <summary>判定区分</summary>
+  <div class="dc"><dl class="key" id="keydl"></dl></div>
+ </details>
+ <details>
+  <summary>基本原則</summary>
+  <div class="dc"><ul>
+   <li>βラクタム間の交差反応は主に<b>R1側鎖</b>の同一性・類似性で生じ、βラクタム環やR2側鎖の寄与は小さいとされます（Romano, Picard, 2022 PP）。</li>
+   <li>ペニシリン系同士は共通核（ペニシロイル決定基）を介した系統内交差を前提とします。</li>
+   <li>カルバペネムとアズトレオナムはペニシリンとの交差が1%未満。ただしアズトレオナムはセフタジジムと同一のR1側鎖をもちます。</li>
+   <li>SCAR・臓器障害型など重症の非即時型反応は側鎖による予測の根拠が乏しく、本ツールの交差推定の適用外として扱います。</li>
+   <li>被疑薬が複数ある場合、投与したい薬剤ごとに最も厳しい判定を採用します。</li>
+  </ul></div>
+ </details>
+ <details>
+  <summary>判定マトリクス（即時型・遅発型）</summary>
+  <div class="dc"><div class="scroll"><table class="mx">
+   <tr><th>被疑薬 → 投与薬</th><th>R1 同一</th><th>R1 類似</th><th>非類似</th></tr>
+   <tr><td>ペニシリン → セフェム</td><td>アナフィラキシー：原則回避<br>それ以外：慎重投与</td><td>アナフィラキシー：専門的評価<br>それ以外：通常投与可</td><td>通常投与可（アナフィラキシー歴でも可）</td></tr>
+   <tr><td>ペニシリン → カルバペネム/AZT</td><td colspan="3">通常投与可</td></tr>
+   <tr><td>セフェム → セフェム</td><td>原則回避</td><td>即時型：専門的評価／遅発・不明：慎重投与</td><td>アナフィラキシー：専門的評価／即時型・不明：慎重投与／軽症遅発：通常投与可</td></tr>
+   <tr><td>セフェム → ペニシリン</td><td>原則回避</td><td>即時型：専門的評価／他：慎重投与</td><td>アナフィラキシー：専門的評価／即時型・不明：慎重投与／軽症遅発：通常投与可</td></tr>
+   <tr><td>セフェム → カルバペネム</td><td colspan="3">アナフィラキシー：慎重投与／それ以外：通常投与可</td></tr>
+   <tr><td>セフェム/AZT ↔ CAZ系</td><td>原則回避</td><td>即時型：専門的評価／他：慎重投与</td><td>アナフィラキシー：慎重投与／他：通常投与可</td></tr>
+   <tr><td>カルバペネム → 他剤</td><td colspan="3">データ乏しい。カルバペネム間は専門的評価〜慎重投与、他系統は慎重投与〜通常投与可</td></tr>
+  </table></div></div>
+ </details>
+ <details>
+  <summary>側鎖分類について</summary>
+  <div class="dc">
+  <p>側鎖の分類は Zagursky &amp; Pichichero（2018）、Caruso ら（2021）の側鎖表と各薬剤の構造式に基づきます。国内特有の薬剤（セフメタゾール、フロモキセフ、セフォゾプラン、セフカペン、セフォチアム、テビペネム、ファロペネム等）は臨床的な交差データがほとんどなく、<b>構造からの推定</b>です。「部分的に類似」（共通のアミノチアゾール環をもつがオキシム基がない等）は判定上は非類似として扱い、注記のみ表示します。</p>
+  <div class="scroll"><table id="famtbl"></table></div>
+  </div>
+ </details>
+ <p class="disc">「その他」の印が付いた薬剤はコア薬剤以外で、これを含む組み合わせは判定の人による確認が済んでいません。本ツールは臨床判断を補助する参考情報であり、診断や投与の可否を保証するものではありません。判定は文献と側鎖構造からの推定で、個々の患者の状態、感染症の重症度、代替薬の有無を踏まえて最終判断してください。入力内容は保存・送信されません。</p>
+</section>
+</dialog>
+</div>
+</main>
+
+<script>
+{
+/* ===== データ：βラクタム＋モノバクタム ===== */
+const CLS={PEN:'ペニシリン系',CEP:'セフェム系',CARB:'カルバペネム/ペネム系',MONO:'モノバクタム'};
+// fam: 側鎖の系統, r1: R1側鎖キー, core: 有効成分（βラクタマーゼ阻害薬配合でも同一核なら同じ）
+// nc: コア薬剤以外（「その他」の印を付け、判定票に人による確認前である旨を注記）
+const DRUGS=[
+ {id:'PCG',ja:'ベンジルペニシリン',en:'benzylpenicillin',cls:'PEN',route:'iv',r1:'BZ',core:'PCG',fam:'BZ',r1d:'ベンジル基'},
+ {id:'ABPC',ja:'アンピシリン',en:'ampicillin',cls:'PEN',route:'iv',r1:'AMP',core:'ABPC',fam:'AMINO',r1d:'フェニルグリシル（アミノベンジル）'},
+ {id:'SBT/ABPC',ja:'スルバクタム・アンピシリン',en:'ampicillin-sulbactam',cls:'PEN',route:'iv',r1:'AMP',core:'ABPC',fam:'AMINO',r1d:'フェニルグリシル（アミノベンジル）',bli:'スルバクタム'},
+ {id:'AMPC',ja:'アモキシシリン',en:'amoxicillin',cls:'PEN',route:'po',r1:'AMX',core:'AMPC',fam:'AMINO',r1d:'ヒドロキシフェニルグリシル'},
+ {id:'AMPC/CVA',ja:'アモキシシリン・クラブラン酸',en:'amoxicillin-clavulanate',cls:'PEN',route:'po',r1:'AMX',core:'AMPC',fam:'AMINO',r1d:'ヒドロキシフェニルグリシル',bli:'クラブラン酸'},
+ {id:'PIPC',ja:'ピペラシリン',en:'piperacillin',cls:'PEN',route:'iv',r1:'PIP',core:'PIPC',fam:'PIP',r1d:'エチルジオキソピペラジン‐フェニルグリシル'},
+ {id:'TAZ/PIPC',ja:'タゾバクタム・ピペラシリン',en:'piperacillin-tazobactam',cls:'PEN',route:'iv',r1:'PIP',core:'PIPC',fam:'PIP',r1d:'エチルジオキソピペラジン‐フェニルグリシル',bli:'タゾバクタム'},
+ {id:'CEZ',ja:'セファゾリン',en:'cefazolin',cls:'CEP',gen:'第1世代',route:'iv',r1:'CEZ',core:'CEZ',fam:'UNIQ',r1d:'テトラゾリルアセチル（他剤と共有しない）',r2:'メチルチアジアゾールチオ（独自）'},
+ {id:'CEX',ja:'セファレキシン',en:'cephalexin',cls:'CEP',gen:'第1世代',route:'po',r1:'AMP',core:'CEX',fam:'AMINO',r1d:'フェニルグリシル（アンピシリンと同一）',r2:'メチル'},
+ {id:'CCL',ja:'セファクロル',en:'cefaclor',cls:'CEP',gen:'第2世代',route:'po',r1:'AMP',core:'CCL',fam:'AMINO',r1d:'フェニルグリシル（アンピシリンと同一）',r2:'クロル'},
+ {id:'CTM',ja:'セフォチアム',en:'cefotiam',cls:'CEP',gen:'第2世代',route:'iv',r1:'CTM',core:'CTM',fam:'ATZ',r1d:'アミノチアゾリルアセチル（オキシムなし）',r2:'テトラゾールチオ'},
+ {id:'CMZ',ja:'セフメタゾール',en:'cefmetazole',cls:'CEP',gen:'第2世代（セファマイシン）',route:'iv',r1:'CMZ',core:'CMZ',fam:'UNIQ',r1d:'シアノメチルチオアセチル',r2:'N‑メチルテトラゾールチオ（NMTT）'},
+ {id:'FMOX',ja:'フロモキセフ',en:'flomoxef',cls:'CEP',gen:'第2世代（オキサセフェム）',route:'iv',r1:'FMOX',core:'FMOX',fam:'UNIQ',r1d:'ジフルオロメチルチオアセチル',r2:'ヒドロキシエチルテトラゾールチオ'},
+ {id:'CXM-AX',nc:1,ja:'セフロキシム アキセチル',en:'cefuroxime axetil',cls:'CEP',gen:'第2世代',route:'po',r1:'CXM',core:'CXM',fam:'MIAT',r1d:'フリル‐メトキシイミノ',r2:'カルバモイルオキシメチル'},
+ {id:'CTX',ja:'セフォタキシム',en:'cefotaxime',cls:'CEP',gen:'第3世代',route:'iv',r1:'MIAT',core:'CTX',fam:'MIAT',r1d:'メトキシイミノ‐アミノチアゾール',r2:'アセトキシメチル'},
+ {id:'CTRX',ja:'セフトリアキソン',en:'ceftriaxone',cls:'CEP',gen:'第3世代',route:'iv',r1:'MIAT',core:'CTRX',fam:'MIAT',r1d:'メトキシイミノ‐アミノチアゾール',r2:'トリアジンジオン（独自）'},
+ {id:'CAZ',ja:'セフタジジム',en:'ceftazidime',cls:'CEP',gen:'第3世代',route:'iv',r1:'CAZ',core:'CAZ',fam:'CAZ',r1d:'カルボキシプロピルオキシイミノ‐アミノチアゾール',r2:'ピリジニウム'},
+ {id:'CAZ/AVI',ja:'セフタジジム・アビバクタム',en:'ceftazidime-avibactam',cls:'CEP',gen:'第3世代＋BLI',route:'iv',r1:'CAZ',core:'CAZ',fam:'CAZ',r1d:'カルボキシプロピルオキシイミノ‐アミノチアゾール',r2:'ピリジニウム',bli:'アビバクタム'},
+ {id:'SBT/CPZ',ja:'スルバクタム・セフォペラゾン',en:'cefoperazone-sulbactam',cls:'CEP',gen:'第3世代',route:'iv',r1:'CPZ',core:'CPZ',fam:'PIP',r1d:'エチルジオキソピペラジン‐ヒドロキシフェニルグリシル（ピペラシリン類似）',r2:'N‑メチルテトラゾールチオ（NMTT）',bli:'スルバクタム'},
+ {id:'CPDX-PR',nc:1,ja:'セフポドキシム プロキセチル',en:'cefpodoxime proxetil',cls:'CEP',gen:'第3世代',route:'po',r1:'MIAT',core:'CPDX',fam:'MIAT',r1d:'メトキシイミノ‐アミノチアゾール',r2:'メトキシメチル'},
+ {id:'CDTR-PI',nc:1,ja:'セフジトレン ピボキシル',en:'cefditoren pivoxil',cls:'CEP',gen:'第3世代',route:'po',r1:'MIAT',core:'CDTR',fam:'MIAT',r1d:'メトキシイミノ‐アミノチアゾール',r2:'メチルチアゾリルビニル'},
+ {id:'CFPN-PI',nc:1,ja:'セフカペン ピボキシル',en:'cefcapene pivoxil',cls:'CEP',gen:'第3世代',route:'po',r1:'CFPN',core:'CFPN',fam:'ATZ',r1d:'アミノチアゾリル‐ペンテノイル（オキシムなし）',r2:'カルバモイルオキシメチル'},
+ {id:'CFDN',nc:1,ja:'セフジニル',en:'cefdinir',cls:'CEP',gen:'第3世代',route:'po',r1:'CFDN',core:'CFDN',fam:'ATZ',r1d:'ヒドロキシイミノ‐アミノチアゾール',r2:'ビニル'},
+ {id:'CFIX',ja:'セフィキシム',en:'cefixime',cls:'CEP',gen:'第3世代',route:'po',r1:'CFIX',core:'CFIX',fam:'ATZ',r1d:'カルボキシメトキシイミノ‐アミノチアゾール',r2:'ビニル'},
+ {id:'CFPM',ja:'セフェピム',en:'cefepime',cls:'CEP',gen:'第4世代',route:'iv',r1:'MIAT',core:'CFPM',fam:'MIAT',r1d:'メトキシイミノ‐アミノチアゾール',r2:'N‑メチルピロリジニウム'},
+ {id:'CZOP',nc:1,ja:'セフォゾプラン',en:'cefozopran',cls:'CEP',gen:'第4世代',route:'iv',r1:'CZOP',core:'CZOP',fam:'MIAT',r1d:'メトキシイミノ‐アミノチアジアゾール',r2:'イミダゾピリダジニウム'},
+ {id:'TAZ/CTLZ',ja:'タゾバクタム・セフトロザン',en:'ceftolozane-tazobactam',cls:'CEP',gen:'新規',route:'iv',r1:'CTLZ',core:'CTLZ',fam:'CAZ',r1d:'カルボキシプロピルオキシイミノ‐アミノチアジアゾール（CAZ類似）',r2:'ピラゾリウム',bli:'タゾバクタム'},
+ {id:'CFDC',ja:'セフィデロコル',en:'cefiderocol',cls:'CEP',gen:'新規（シデロフォア）',route:'iv',r1:'CFDC',core:'CFDC',fam:'CAZ',r1d:'カルボキシプロピルオキシイミノ‐アミノチアゾール（CAZ/AZTとほぼ同一）',r2:'ピロリジニウム‐クロロカテコール（CFPM類似）'},
+ {id:'MEPM',ja:'メロペネム',en:'meropenem',cls:'CARB',route:'iv',r1:'MEPM',core:'MEPM',fam:'CARB',r1d:'各カルバペネム固有'},
+ {id:'IPM/CS',ja:'イミペネム・シラスタチン',en:'imipenem-cilastatin',cls:'CARB',route:'iv',r1:'IPM',core:'IPM',fam:'CARB',r1d:'各カルバペネム固有'},
+ {id:'REL/IPM/CS',ja:'イミペネム・シラスタチン・レレバクタム',en:'imipenem-relebactam',cls:'CARB',route:'iv',r1:'IPM',core:'IPM',fam:'CARB',r1d:'各カルバペネム固有',bli:'レレバクタム'},
+ {id:'DRPM',nc:1,ja:'ドリペネム',en:'doripenem',cls:'CARB',route:'iv',r1:'DRPM',core:'DRPM',fam:'CARB',r1d:'各カルバペネム固有'},
+ {id:'BIPM',nc:1,ja:'ビアペネム',en:'biapenem',cls:'CARB',route:'iv',r1:'BIPM',core:'BIPM',fam:'CARB',r1d:'各カルバペネム固有'},
+ {id:'TBPM-PI',nc:1,ja:'テビペネム ピボキシル',en:'tebipenem pivoxil',cls:'CARB',route:'po',r1:'TBPM',core:'TBPM',fam:'CARB',r1d:'各カルバペネム固有'},
+ {id:'FRPM',nc:1,ja:'ファロペネム',en:'faropenem',cls:'CARB',route:'po',r1:'FRPM',core:'FRPM',fam:'CARB',r1d:'ペネム（臨床的交差データほぼなし）',penem:true},
+ {id:'AZT',ja:'アズトレオナム',en:'aztreonam',cls:'MONO',route:'iv',r1:'AZT',core:'AZT',fam:'CAZ',r1d:'カルボキシプロピルオキシイミノ‐アミノチアゾール（CAZと同一）'},
+ // 薬剤不明の系統ラベル（被疑薬としてのみ使用）
+ {id:'PEN?',ja:'ペニシリン系（薬剤名不明）',en:'penicillin, unspecified',cls:'PEN',r1:'PEN?',core:'PEN?',unk:true,r1d:'不明（アミノペニシリンの可能性を含めて評価）'},
+ {id:'CEP?',ja:'セフェム系（薬剤名不明）',en:'cephalosporin, unspecified',cls:'CEP',r1:'CEP?',core:'CEP?',unk:true,r1d:'不明（どのセフェムとも類似の可能性ありとして評価）'},
+ {id:'CARB?',ja:'カルバペネム系（薬剤名不明）',en:'carbapenem, unspecified',cls:'CARB',r1:'CARB?',core:'CARB?',unk:true,r1d:'不明'}
+];
+const BYID=Object.fromEntries(DRUGS.map(d=>[d.id,d]));
+
+// R1関係：id=同一, hi=ほぼ同一（同一扱い）, sim=類似, part=部分的類似（判定上は非類似、注記のみ）
+const PAIRS={
+ 'AMP|AMX':'hi','PIP|CPZ':'sim','AMX|CPZ':'part',
+ 'MIAT|CXM':'sim','MIAT|CZOP':'sim','MIAT|CAZ':'sim','MIAT|CFDC':'sim','MIAT|CFDN':'sim','MIAT|CFIX':'sim',
+ 'MIAT|CTLZ':'part','MIAT|CTM':'part','MIAT|CFPN':'part','MIAT|AZT':'part',
+ 'CAZ|AZT':'id','CAZ|CFDC':'hi','AZT|CFDC':'hi','CAZ|CTLZ':'sim','AZT|CTLZ':'sim','CFDC|CTLZ':'sim',
+ 'CFDN|CFIX':'sim','CAZ|CFIX':'part','CMZ|FMOX':'part','CXM|CZOP':'part','CTM|CFPN':'part','CFDN|CFPN':'part'
+};
+function rel(a,b){
+ if(a.r1===b.r1)return 'id';
+ const k1=a.r1+'|'+b.r1,k2=b.r1+'|'+a.r1;
+ if(PAIRS[k1]||PAIRS[k2])return PAIRS[k1]||PAIRS[k2];
+ const u=a.unk?a:b.unk?b:null,o=u===a?b:a;
+ if(u){
+  if(u.r1==='PEN?'){if(o.r1==='AMP'||o.r1==='AMX')return 'hi';if(o.r1==='CPZ')return 'sim';}
+  if(u.r1==='CEP?'){if(o.cls==='CEP')return 'sim';if(o.r1==='AMP'||o.r1==='AMX'||o.r1==='AZT'||o.r1==='PIP')return 'sim';}
+ }
+ return 'none';
+}
+const RELJA={id:'R1側鎖 同一',hi:'R1側鎖 ほぼ同一',sim:'R1側鎖 類似',part:'R1側鎖 部分的に類似（臨床的意義は不明）',none:'R1側鎖 非類似'};
+// 被疑薬が系統名（薬剤名不明）のときは、側鎖の関係を「可能性」として表示する
+const RELJA_U={hi:'R1側鎖 同一の可能性',sim:'R1側鎖 類似の可能性',part:'R1側鎖 部分的に類似の可能性（臨床的意義は不明）'};
+const relja=(c,r)=>c.unk&&RELJA_U[r]||RELJA[r];
+
+/* ===== 反応型 ===== */
+const RX=[
+ {k:'intol',g:1,t:'非アレルギー性の副作用',s:'例：下痢、悪心、頭痛のみ / 家族歴のみ'},
+ {k:'unknown',g:1,t:'詳細不明',s:'例：「アレルギー」とだけ記録されている'},
+ {k:'delayed',g:2,t:'遅発性の軽症皮疹',s:'例：数時間〜数日後の斑状丘疹（粘膜疹・臓器障害なし）'},
+ {k:'urt',g:3,t:'即時型：蕁麻疹・瘙痒',s:'例：投与後おおむね1〜6時間以内に出現した蕁麻疹'},
+ {k:'ae',g:3,t:'即時型：血管性浮腫',s:'例：口唇、眼瞼、顔面の腫脹'},
+ {k:'anaph',g:3,t:'アナフィラキシー',s:'例：呼吸器症状＋循環器症状など、2臓器以上の症状'},
+ {k:'scar',g:4,t:'重症薬疹（SCAR）',s:'例：SJS/TEN、DRESS、AGEP'},
+ {k:'organ',g:4,t:'臓器障害型・その他重症',s:'例：溶血性貧血、間質性腎炎、肝障害、血清病'}
+];
+
+/* ===== 文献 ===== */
+const PM=t=>'https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent(t);
+const REFS={
+ PP:{c:'Khan DA, et al. Drug allergy: A 2022 practice parameter update. J Allergy Clin Immunol 2022;150:1333-93.',u:'https://pubmed.ncbi.nlm.nih.gov/36122788/',lv:'ガイドライン'},
+ PPU:{c:'Drug Allergy Practice Parameter Updates to Incorporate Into Your Clinical Practice. J Allergy Clin Immunol Pract 2023;11:356-68.',u:'https://pubmed.ncbi.nlm.nih.gov/36563781/',lv:'ガイドライン解説'},
+ PIC:{c:'Picard M, et al. Cross-reactivity to cephalosporins and carbapenems in penicillin-allergic patients: two systematic reviews and meta-analyses. J Allergy Clin Immunol Pract 2019;7:2722-38.',u:'https://pubmed.ncbi.nlm.nih.gov/31170539/',lv:'メタ解析'},
+ R04:{c:'Romano A, et al. Cross-reactivity and tolerability of cephalosporins in patients with immediate hypersensitivity to penicillins. Ann Intern Med 2004;141:16-22.',u:PM('Romano cross-reactivity tolerability cephalosporins immediate hypersensitivity penicillins Ann Intern Med 2004'),lv:'前向き研究'},
+ R18:{c:'Romano A, et al. Cross-reactivity and tolerability of cephalosporins in patients with IgE-mediated hypersensitivity to penicillins. J Allergy Clin Immunol Pract 2018;6:1662-72.',u:PM('Romano Cross-Reactivity and Tolerability of Cephalosporins in Patients with IgE-Mediated Hypersensitivity to Penicillins'),lv:'前向き研究'},
+ R16:{c:'Romano A, et al. Cross-reactivity and tolerability of aztreonam and cephalosporins in subjects with a T cell-mediated hypersensitivity to penicillins. J Allergy Clin Immunol 2016;138:179-86.',u:'https://pubmed.ncbi.nlm.nih.gov/27016799/',lv:'前向き研究'},
+ R10:{c:'Romano A, et al. IgE-mediated hypersensitivity to cephalosporins: cross-reactivity and tolerability of penicillins, monobactams, and carbapenems. J Allergy Clin Immunol 2010;126:994-9.',u:'https://pubmed.ncbi.nlm.nih.gov/20888035/',lv:'前向き研究'},
+ R15:{c:'Romano A, et al. IgE-mediated hypersensitivity to cephalosporins: cross-reactivity and tolerability of alternative cephalosporins. J Allergy Clin Immunol 2015;136:685-91.',u:PM('IgE-mediated hypersensitivity to cephalosporins: cross-reactivity and tolerability of alternative cephalosporins'),lv:'前向き研究'},
+ CAR:{c:'Caruso C, et al. β-Lactam allergy and cross-reactivity: a clinician\'s guide to selecting an alternative antibiotic. J Asthma Allergy 2021;14:31-46.',u:'https://pmc.ncbi.nlm.nih.gov/articles/PMC7822086/',lv:'総説'},
+ ZAG:{c:'Zagursky RJ, Pichichero ME. Cross-reactivity in β-lactam allergy. J Allergy Clin Immunol Pract 2018;6:72-81.',u:PM('Zagursky Pichichero Cross-reactivity in beta-lactam allergy'),lv:'総説（側鎖表）'},
+ PF:{c:'Trubiano JA, et al. Development and validation of a penicillin allergy clinical decision rule (PEN-FAST). JAMA Intern Med 2020;180:745-52.',u:'https://pubmed.ncbi.nlm.nih.gov/32176248/',lv:'診断研究'},
+ PAL:{c:'Copaescu AM, et al. Efficacy of a clinical decision rule to enable direct oral challenge in patients with low-risk penicillin allergy: the PALACE randomized clinical trial. JAMA Intern Med 2023;183:944-52.',u:'https://pmc.ncbi.nlm.nih.gov/articles/PMC10352926/',lv:'RCT'},
+ CZ1:{c:'Uyttebroek AP, et al. Cefazolin hypersensitivity: toward optimized diagnosis. J Allergy Clin Immunol Pract 2016;4:1232-6.',u:PM('Cefazolin hypersensitivity: toward optimized diagnosis'),lv:'症例集積'},
+ CZ2:{c:'セファゾリン選択的IgE介在性過敏症の症例集積（PMID 29913447）',u:'https://pubmed.ncbi.nlm.nih.gov/29913447/',lv:'症例集積'},
+ CZ3:{c:'Sousa-Pinto B, et al. Assessment of the frequency of dual allergy to penicillins and cefazolin: a systematic review and meta-analysis. JAMA Surg 2021;156:e210021.',u:'https://pmc.ncbi.nlm.nih.gov/articles/PMC7970387/',lv:'メタ解析'},
+ CBR:{c:'Lee Y, Bradley N. Overview and insights into carbapenem allergy. Pharmacy 2019;7:110.',u:'https://pmc.ncbi.nlm.nih.gov/articles/PMC6789495/',lv:'総説'},
+ FDC:{c:'Ong\'uti S, et al. Cefiderocol: a new cephalosporin stratagem against multidrug-resistant gram-negative bacteria. Clin Infect Dis 2022;74:1303-12.',u:'https://pmc.ncbi.nlm.nih.gov/articles/PMC9989360/',lv:'構造'}
+};
+
+/* ===== 判定 ===== */
+const TIER=[
+ {k:'ok',t:'通常投与可',a:'追加の予防措置は不要。初回投与後は通常の観察。'},
+ {k:'caution',t:'慎重投与（監視下）',a:'監視下投与を推奨。2段階法（治療量の1/10 → 30分観察 → 残量）または全量1回投与後30〜60分観察。アナフィラキシー対応の準備を。'},
+ {k:'specialist',t:'専門的評価が必要',a:'可能なら皮膚テスト（陰性確認後に負荷）またはアレルギー専門医へ相談。代替薬が乏しく緊急性が高い場合は耐性誘導（脱感作）も選択肢（SCARを除く）。'},
+ {k:'avoid',t:'原則回避',a:'原則として投与しない。代替薬を選択。'}
+];
+const T={ok:0,caution:1,specialist:2,avoid:3};
+
+function ev(c,d,ctx){
+ const rx=ctx.rx,conf=ctx.conf,r=rel(c,d),R=[],F=[];
+ const out=(tier,refs)=>({tier,rel:r,reasons:R,refs:refs||[],flags:F});
+ const anaph=rx==='anaph',imm=rx==='urt'||rx==='ae',sev=rx==='scar'||rx==='organ';
+ if(r==='part')F.push('R1側鎖が部分的に類似（共通のアミノチアゾール環など）。臨床的交差のデータは乏しく、判定は非類似として扱っています。');
+ if(c.id==='AMPC/CVA')F.push('原因がクラブラン酸単独への選択的反応である可能性もあります（皮膚テスト・負荷で鑑別）。');
+ if(!rx)return out('ok');
+ if(rx==='intol'){R.push('非免疫学的な副作用はアレルギーではありません。交差反応性の問題は生じないため、アレルギー記載の修正（ラベル解除）を検討します。');return out('ok',['PP']);}
+ if(c.core===d.core){
+  R.push('被疑薬と同一の有効成分（βラクタマーゼ阻害薬の有無のみの違いを含む）です。');
+  if(sev){R.push('SCAR・臓器障害型反応の被疑薬は再投与しません。');return out('avoid',['PP']);}
+  if(c.cls==='PEN'&&!anaph&&!conf)R.push('低リスク歴（PEN‑FAST <3）であれば、直接経口負荷試験によるペニシリンアレルギー解除が安全に行えることがRCTで示されています。');
+  return out('avoid',c.cls==='PEN'?['PP','PF','PAL']:['PP']);
+ }
+ if(sev){
+  if(c.cls===d.cls||r==='id'||r==='hi'||r==='sim'){
+   R.push('SCAR・臓器障害型反応では、同系統薬や側鎖の共通する薬剤は避けます。');
+   if(r==='id'||r==='hi'||r==='sim')R.push(relja(c,r)+'：側鎖を介した交差の可能性があります。');
+   else if(c.cls==='PEN')R.push('R1側鎖は異なりますが、ペニシリン系同士は共通の核構造（ペニシロイル決定基）をもつため、系統内交差を前提とします。');
+   else R.push('R1側鎖は異なりますが、同系統（'+CLS[d.cls]+'）の薬剤です。重症の非即時型反応では側鎖による交差予測の根拠が乏しいため、同系統薬も避けます。');
+   return out('avoid',['PP','CAR']);
+  }
+  R.push('非即時型の重症反応では交差反応性のデータが乏しく、多くの施設プロトコールは全βラクタムの回避を推奨しています。非βラクタム薬を優先し、やむを得ない場合はアレルギー専門医と検討してください。');
+  return out('specialist',['PP','CAR']);
+ }
+ const rj=relja(c,r);
+ if(c.cls==='PEN'){
+  if(d.cls==='PEN'){
+   R.push('ペニシリン系は共通の核構造（ペニシロイル決定基）をもつため、系統内交差を前提に回避します。');
+   if(c.r1==='AMP'||c.r1==='AMX')R.push('アミノペニシリン選択的アレルギーではベンジルペニシリン等に耐容する例もありますが、検査なしでの使用は推奨されません。');
+   return out('avoid',['PP','CAR']);
+  }
+  if(d.cls==='CEP'){
+   if(c.unk&&r!=='none')F.push('被疑薬のペニシリンが特定できないため、'+(r==='sim'?'ピペラシリン':'アミノペニシリン（アンピシリン・アモキシシリン）')+'であった場合を想定して評価しています。薬剤名が判明すれば判定が変わります。');
+   if(r==='id'||r==='hi'){
+    R.push(rj+'：ペニシリンアレルギー確定例でのアミノセフェムへの交差は16.45%（メタ解析）。T細胞性（遅発型）アミノペニシリンアレルギーでも約20%。');
+    if(anaph||conf){R.push(anaph?'アナフィラキシー歴があるため回避します。':'ペニシリンアレルギーが検査で確定しているため回避します。');return out('avoid',['PIC','R16','PP']);}
+    R.push('2022年米国プラクティスパラメーターでは、未確認・非アナフィラキシー歴なら全セフェムを予防措置なしで投与可としていますが、同一側鎖の薬剤は代替薬があれば避け、使う場合は監視下とするのが安全です。');
+    return out('caution',['PP','PIC','R16']);
+   }
+   if(r==='sim'){
+    R.push(rj+'：中等度類似のセフェムへの交差は5.60%（メタ解析）。');
+    if(anaph){R.push('アナフィラキシー歴では「非交差性」セフェムのみ事前検査なしで投与可とされるため、類似側鎖の薬剤は専門的評価を推奨します。');return out('specialist',['PP','PIC']);}
+    if(conf){R.push('確定アレルギーのため監視下投与とします。');return out('caution',['PIC','PP']);}
+    R.push('未確認・非アナフィラキシー歴では、ガイドライン上はセフェム投与に予防措置は不要とされます。');return out('ok',['PP','PIC']);
+   }
+   R.push(rj+'：低類似度のセフェムへの交差は2.11%（メタ解析）。前向き研究では、側鎖の異なるセフェム（セフロキシム、セフトリアキソン等）に皮膚テスト陰性のIgE介在性ペニシリンアレルギー患者全例が耐容。');
+   if(anaph)R.push('アナフィラキシー歴でも、非交差性セフェムは事前検査なしで通常投与可とされています（2022 PP）。');
+   else R.push('非アナフィラキシー歴では、セフェムは検査や追加予防措置なしで通常投与可（2022 PP）。');
+   if(d.id==='CEZ')R.push('セファゾリンのR1/R2側鎖はどのペニシリンとも共有されません。');
+   return out('ok',d.id==='CEZ'?['PP','PIC','R04','CZ3']:['PP','PIC','R04','R18']);
+  }
+  if(d.cls==='CARB'){
+   R.push('ペニシリンアレルギー患者でのカルバペネムへの交差は0.87%（メタ解析）。アナフィラキシー歴の有無にかかわらず、検査や追加予防措置なしで投与可（2022 PP）。');
+   if(d.penem)R.push('ファロペネム（ペネム系）は臨床的交差データがほとんどなく、構造からの推定です。');
+   return out('ok',['PP','PIC']);
+  }
+  if(d.cls==='MONO'){
+   R.push('アズトレオナムはペニシリンと側鎖を共有せず、前向き研究での交差は1%未満。T細胞性ペニシリンアレルギーでも交差を認めませんでした。');
+   return out('ok',['PP','CAR','R16']);
+  }
+ }
+ if(c.cls==='CEP'){
+  if(c.id==='CEZ')F.push('セファゾリン過敏症は多くが選択的（側鎖特異的）で、他のβラクタムに耐容する例が大半と報告されています。');
+  if(c.unk)F.push('被疑薬のセフェムが特定できないため、側鎖が共通しうる薬剤（すべてのセフェム、アンピシリン・アモキシシリン・ピペラシリン系、アズトレオナム）を「類似側鎖の可能性あり」として評価しています。薬剤名が判明すれば判定が変わります。');
+  const czr=c.id==='CEZ'?['CZ1','CZ2']:[];
+  if(d.cls==='CEP'){
+   if(r==='id'||r==='hi'){R.push(rj+'：セフェム間の交差は主にR1側鎖の同一性で生じます。');return out('avoid',['R15','PP','ZAG']);}
+   if(r==='sim'){
+    R.push(rj+'：IgE介在性セフェムアレルギーでは、セフロキシム・セフトリアキソン・セフォタキシム・セフェピム・セフタジジムなど側鎖の類似した群の中で交差が観察されています。');
+    if(anaph||imm){R.push('類似側鎖のセフェムを使う場合、注射用セフェムの皮膚テスト陰性を確認してから負荷を行うよう推奨されています（2022 PP）。');return out('specialist',['PP','R15']);}
+    return out('caution',['R15','PP']);
+   }
+   R.push(rj+'：側鎖の異なる代替セフェムは、IgE介在性セフェムアレルギー患者で皮膚テスト陰性例に良好に耐容されています。');
+   if(anaph){R.push('アナフィラキシー歴では、注射用セフェムの皮膚テスト陰性確認後に負荷を行うよう推奨されています（2022 PP）。');return out('specialist',['PP','R15',...czr]);}
+   if(imm||rx==='unknown'){R.push('非アナフィラキシー歴では、側鎖の異なるセフェムでの直接負荷（監視下投与）が推奨されています（2022 PP）。');return out('caution',['PP','R15',...czr]);}
+   R.push('軽症遅発疹の既往で側鎖が異なる場合、交差のリスクは低いと考えられます。');return out('ok',['PP','R15',...czr]);
+  }
+  if(d.cls==='PEN'){
+   if(r==='id'||r==='hi'){R.push(rj+'：同一側鎖のペニシリンとは交差が起こりうるため回避します。');return out('avoid',['R10','PIC','ZAG']);}
+   if(c.unk&&r!=='none')R.push(rj+'：被疑薬がセファレキシン・セファクロル（アンピシリンと同一側鎖）やセフォペラゾン（ピペラシリン類似）であった場合を想定しています。');
+   R.push('IgE介在性セフェムアレルギー患者の約25%がペニシリン検査陽性で、ペニシリンと類似・同一側鎖のセフェムに反応した例で陽性リスクが約3倍でした。');
+   if(r==='sim'){if(anaph||imm)return out('specialist',['R10','PP']);return out('caution',['R10']);}
+   if(anaph){R.push('アナフィラキシー歴ではペニシリン皮膚テストを行ってから投与するのが安全です。');return out('specialist',['R10','PP']);}
+   if(imm||rx==='unknown'||conf)return out('caution',['R10','PP']);
+   return out('ok',['R10','PP']);
+  }
+  if(d.cls==='CARB'){
+   R.push('IgE介在性セフェムアレルギー患者の大規模前向き研究で、カルバペネム（メロペネム、イミペネム）は検査陰性例で耐容されました。');
+   if(d.penem)R.push('ファロペネムはデータがほとんどなく、構造からの推定です。');
+   if(anaph)return out('caution',['R10']);return out('ok',['R10']);
+  }
+  if(d.cls==='MONO'){
+   if(r==='id'||r==='hi'){R.push(rj+'：セフタジジムとアズトレオナムは同一のR1側鎖をもち、交差例が報告されています。');return out('avoid',['R10','ZAG','CAR']);}
+   if(r==='sim'){R.push(rj+'。'+(c.unk?'被疑薬がセフタジジム系であれば、アズトレオナムと同一のR1側鎖です。':''));if(anaph||imm)return out('specialist',['ZAG','R10']);return out('caution',['ZAG']);}
+   R.push('セフタジジム系以外のセフェムアレルギーでは、アズトレオナムへの交差はまれです。');
+   if(anaph)return out('caution',['R10']);return out('ok',['R10','CAR']);
+  }
+ }
+ if(c.cls==='CARB'){
+  if(d.cls==='CARB'){
+   R.push('カルバペネム間の交差を検討した臨床研究はなく、症例報告では交差を示さない例が多いものの、根拠は限定的です。');
+   if(anaph||imm)return out('specialist',['CBR']);return out('caution',['CBR']);
+  }
+  R.push('カルバペネムアレルギー患者で他系統βラクタムへの交差を直接検討したデータは限られるため、実際の投与に際しては注意が必要です。');
+  if(anaph)return out('caution',['CBR','CAR']);
+  if(imm||rx==='unknown')return out(d.cls==='MONO'?'ok':'caution',['CBR','CAR']);
+  return out('ok',['CBR','CAR']);
+ }
+ if(c.cls==='MONO'){
+  if(r==='id'||r==='hi'){R.push(rj+'：アズトレオナムとセフタジジムは同一のR1側鎖をもち、セフィデロコルもほぼ同一の側鎖をもちます。');return out('avoid',d.id==='CFDC'?['ZAG','FDC','R10']:['ZAG','R10','CAR']);}
+  if(r==='sim'){R.push(rj+'。');if(anaph||imm)return out('specialist',['ZAG']);return out('caution',['ZAG']);}
+  R.push('アズトレオナムの側鎖はセフタジジム系以外のβラクタムとは共有されず、交差はまれと考えられます。');
+  if(anaph)return out('caution',['CAR']);return out('ok',['CAR']);
+ }
+ return out('caution');
+}
+
+
+// 判定カードに表示する1行要約（詳細は「詳しく」で展開）
+function summary(c,d,p,rx){
+ const r=p.rel,I=r==='id'||r==='hi',S=r==='sim',k=c.cls+'>'+d.cls;
+ if(rx==='intol')return '非アレルギー性の副作用のため、交差反応性の問題はありません。';
+ if(c.core===d.core)return '被疑薬と同一の有効成分です。';
+ if(rx==='scar'||rx==='organ')return p.tier==='avoid'?(c.cls==='PEN'&&d.cls==='PEN'?'重症の非即時型反応：ペニシリン系同士（共通の核構造）のため避けます。':I||S?(c.unk?'重症の非即時型反応：R1側鎖が共通・類似の可能性があるため避けます。':'重症の非即時型反応：R1側鎖が共通・類似のため避けます。'):'重症の非即時型反応：同系統（'+CLS[d.cls]+'）のため避けます。'):'重症の非即時型反応：交差データが乏しく、βラクタム全体を避けるのが一般的です。';
+ if(c.unk&&k==='PEN>CEP'&&(I||S))return I?'被疑薬がアミノペニシリンならR1側鎖が同一（確定例での交差は約16%）。その可能性を含めて評価しています。':'被疑薬がピペラシリンならR1側鎖が類似（交差は約6%）。その可能性を含めて評価しています。';
+ if(c.unk&&k==='CEP>CEP')return '被疑薬のセフェムが特定できないため、R1側鎖が類似の可能性ありとして評価しています。';
+ if(c.unk&&k==='CEP>PEN'&&r!=='none')return '被疑薬のセフェムが特定できないため、このペニシリンと側鎖が共通する可能性を含めて評価しています。';
+ if(c.unk&&k==='CEP>MONO')return '被疑薬がセフタジジム系ならアズトレオナムと同一のR1側鎖です。その可能性を含めて評価しています。';
+ switch(k){
+  case 'PEN>PEN':return 'ペニシリン系同士は共通の核構造による系統内交差を前提とします。';
+  case 'PEN>CEP':return I?'R1側鎖が同一：ペニシリンアレルギー確定例での交差は約16%。':S?'R1側鎖が類似：交差は約6%。':'R1側鎖が非類似：交差は約2%で、ガイドライン上は投与可。';
+  case 'PEN>CARB':return 'ペニシリンアレルギーでのカルバペネムへの交差は1%未満（0.87%）。';
+  case 'PEN>MONO':return 'アズトレオナムはペニシリンと側鎖を共有せず、交差は1%未満。';
+  case 'CEP>CEP':return I?'R1側鎖が同一：セフェム間交差の主な原因です。':S?'R1側鎖が類似：交差の報告があります。':'R1側鎖が非類似：代替セフェムとして多くは耐容されます。';
+  case 'CEP>PEN':return I?'R1側鎖が同一のペニシリンとは交差が起こりえます。':'セフェムアレルギーの約25%がペニシリン検査陽性（主に類似側鎖の例）。';
+  case 'CEP>CARB':return 'セフェムアレルギー患者でもカルバペネムは耐容されています（前向き研究）。';
+  case 'CEP>MONO':return I?'セフタジジムとアズトレオナムは同一のR1側鎖です。':S?'セフタジジム系と類似の側鎖です。':'セフタジジム系以外のセフェムからの交差はまれです。';
+  case 'CARB>CARB':return 'カルバペネム間の交差データは限定されるため、注意が必要です。';
+  case 'MONO>CEP':case 'MONO>PEN':case 'MONO>CARB':return I?'アズトレオナムと同一〜ほぼ同一のR1側鎖です。':S?'アズトレオナムと類似の側鎖です。':'アズトレオナムの側鎖はセフタジジム系以外と共有されません。';
+ }
+ if(c.cls==='CARB')return 'カルバペネムからの交差データは限定されるため、注意が必要です。';
+ return '';
+}
+function evaluate(culprits,d,ctx){
+ const per=culprits.map(c=>({c,...ev(c,d,ctx)}));
+ const tier=per.reduce((m,p)=>T[p.tier]>T[m]?p.tier:m,'ok');
+ return {tier,per};
+}
+
+// PEN-FAST: 5年以内(2) / アナフィラキシー・血管性浮腫・SCAR(2) / 治療を要した(1)
+function penfast(ctx){
+ const f=ctx.years==='le5'?2:0; // 入力された項目のみ加点（未入力・不明は0点）
+ const a=['anaph','ae','scar'].includes(ctx.rx)?2:0;
+ const t=ctx.tx==='yes'?1:0;
+ const s=f+a+t;
+ const band=s===0?'非常に低い（<1%）':s<=2?'低い（<5%）':s===3?'中等度（約20%）':'高い（約50%）';
+ return {s,f,a,t,band,low:s<3,done:!!ctx.years&&!!ctx.tx};
+}
+if(typeof module!=='undefined')module.exports={DRUGS,BYID,rel,ev,evaluate,penfast,summary,TIER,T};
+
+const $=s=>document.querySelector(s);
+const S={cul:[],rx:'',conf:'',years:'',tx:'',cand:'',route:'all',tierf:''};
+const FAMS=[
+ {k:'AMINO',t:'アミノベンジル系',d:'フェニルグリシル／ヒドロキシフェニルグリシル。アミノペニシリンとアミノセフェムが同一側鎖'},
+ {k:'BZ',t:'ベンジル系',d:'ベンジルペニシリン（国内採用薬に同一側鎖のセフェムなし）'},
+ {k:'PIP',t:'ピペラジン系',d:'ピペラシリンとセフォペラゾンが類似'},
+ {k:'MIAT',t:'メトキシイミノ‐アミノチアゾール系',d:'CTX・CTRX・CFPM・CPDX・CDTRは同一。CXM・CZOPは類似'},
+ {k:'ATZ',t:'その他のアミノチアゾール系',d:'オキシム基をもつCFDN・CFIXはMIAT系と類似、CTM・CFPNは部分的類似'},
+ {k:'CAZ',t:'セフタジジム／アズトレオナム系',d:'CAZとAZTは同一、CFDCはほぼ同一、CTLZは類似'},
+ {k:'UNIQ',t:'独自側鎖のセフェム',d:'CEZは他剤と側鎖を共有しない。CMZ・FMOXは互いに部分的類似'},
+ {k:'CARB',t:'カルバペネム／ペネム系',d:'側鎖は各薬剤固有。ペニシリンとの交差は1%未満'}
+];
+const REFKEYS=Object.keys(REFS);
+const CAND=DRUGS.filter(d=>!d.unk);
+// 旧③補足情報（確定の有無・PEN-FAST）は2026-12-11に廃止。判定は全員「未確定」として行う（ev の conf 分岐は残してある）
+const ctx=()=>({rx:S.rx,conf:false,years:'',tx:''});
+const ready=()=>S.cul.length&&S.rx;
+const culs=()=>S.cul.map(i=>BYID[i]);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rlink=k=>`<a href="#ref-${k}">[${REFKEYS.indexOf(k)+1}] ${esc(REFS[k].lv)}</a>`;
+const rt=d=>d.route==='po'?'経口':'注射';
+const oth=d=>d.nc?'<span class="oth">その他</span>':'';
+const RELJ={id:'同一',hi:'ほぼ同一',sim:'類似',part:'部分的に類似',none:'非類似'};
+// 判定の記号（〇△▲×）。大きさと線の太さをそろえるため図形として描く
+const ICO={ok:'<circle cx="8" cy="8" r="5.9" fill="none" stroke="currentColor" stroke-width="2.2"/>',
+ caution:'<path d="M8 2.5 14.3 13.5H1.7Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+ specialist:'<path d="M8 2.5 14.3 13.5H1.7Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>',
+ avoid:'<path d="M3 3 13 13M13 3 3 13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>'};
+const ico=t=>`<svg class="ti" viewBox="0 0 16 16" aria-hidden="true">${ICO[t]}</svg>`;
+
+const KEY=TIER.map(t=>`<div class="t-${t.k}"><dt>${ico(t.k)}${t.t}</dt><dd>${t.a}</dd></div>`).join('');
+$('#keydl').innerHTML=KEY;
+$('#rx').innerHTML=[1,2,3,4].map(g=>`<div class="rxg">${RX.filter(r=>r.g===g).map(r=>`<label><input type="radio" name="rx" id="rx-${r.k}" value="${r.k}"><b>${r.t}</b><small>${r.s}</small></label>`).join('')}</div>`).join('');
+$('#tierf').innerHTML=[['ok','通常投与可'],['caution','慎重投与'],['specialist','専門的評価'],['avoid','原則回避']].map(([k,t])=>`<button type="button" class="t-${k}" data-v="${k}" aria-pressed="false">${ico(k)}${t}</button>`).join('');
+
+function renderSide(){
+ $('#chips').innerHTML=S.cul.map(i=>`<span class="chip">${esc(BYID[i].ja)}${oth(BYID[i])}<small>${esc(i)}</small><button type="button" data-rm="${esc(i)}" aria-label="${esc(BYID[i].ja)}を削除">×</button></span>`).join('');
+ document.querySelectorAll('[name=rx]').forEach(r=>r.checked=r.value===S.rx);
+}
+
+let lastKey='';
+function renderVerdict(){
+ const el=$('#verdict');
+ if(!ready()){lastKey='';el.innerHTML=`<div class="hint"><p>①アレルギーの被疑薬と②アレルギーの詳細を入力すると、ここに判定が表示されます。</p><p class="ex">例：アモキシシリンアレルギーの患者にセフェピムを投与できるか → ①アモキシシリン、②アレルギーの詳細を選び、③で「セフェピム」を選択。</p>
+ <p class="kt">判定は次の4段階で表示されます。</p><dl class="key">${KEY}</dl></div>`;return}
+ if(!S.cand){lastKey='';el.innerHTML='';return}
+ const d=BYID[S.cand],r=evaluate(culs(),d,ctx()),ti=TIER[T[r.tier]],multi=r.per.length>1;
+ const key=S.cand+'|'+r.tier,fresh=key!==lastKey;lastKey=key;
+ el.innerHTML=`<article class="vd t-${r.tier}${fresh?' in':''}">
+ <header class="vd-h"><div class="vd-nr"><div class="vd-n">${esc(d.ja)}</div><button type="button" class="vd-x" data-clear aria-label="投与薬の選択をクリア">クリア</button></div><div class="vd-m"><span class="ab">${esc(d.id)}</span><span>${esc(d.en)}</span><span class="tg">${CLS[d.cls]}${d.gen?' '+esc(d.gen):''}</span><span class="tg">${rt(d)}</span>${oth(d)}</div></header>
+ <div class="vd-t">${ico(r.tier)}<span>${ti.t}</span></div>
+ <p class="vd-a">${ti.a}</p>
+ <div class="per">${r.per.map(p=>{const c=p.c;return `<section class="pc t-${p.tier}"><h3><span>被疑薬</span><b>${esc(c.ja)}</b>${multi?`<span class="tag">${ico(p.tier)}${TIER[T[p.tier]].t}</span>`:''}</h3>
+  <p class="sumy">${esc(summary(c,d,p,S.rx))}</p>
+  <details class="more"><summary>詳しく</summary>
+  <ul>${p.reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>
+  ${p.flags.map(f=>`<p class="flag">注：${esc(f)}</p>`).join('')}
+  <table class="cmp"><tr><th></th><td>${esc(c.ja)}</td><td>${esc(d.ja)}</td></tr><tr><th>R1側鎖</th><td>${esc(c.r1d||'—')}</td><td>${esc(d.r1d||'—')}</td></tr>${c.cls==='CEP'&&d.cls==='CEP'?`<tr><th>R2側鎖</th><td>${esc(c.r2||'—')}</td><td>${esc(d.r2||'—')}</td></tr>`:''}<tr><th>関係</th><td colspan="2">${RELJ[p.rel]}${c.unk&&(p.rel==='hi'||p.rel==='sim'||p.rel==='part')?'の可能性':''}${c.cls==='PEN'&&d.cls==='PEN'&&c.core!==d.core&&p.rel==='none'?'（ただしペニシリン共通核を共有）':''}${c.core===d.core?'（同一有効成分）':''}</td></tr></table>
+  ${p.refs.length?`<div class="rf"><span class="rf-l">根拠文献</span>${p.refs.map(rlink).join('')}</div>`:''}</details></section>`}).join('')}</div>${d.nc||r.per.some(p=>p.c.nc)?'<p class="ncn">注：コア薬剤以外（「その他」の印）を含む組み合わせのため、この判定は人による確認が済んでいません。</p>':''}</article>`;
+}
+
+function renderFam(){
+ $('#famtbl').innerHTML='<tr><th>側鎖の系統</th><th>含まれる薬剤</th></tr>'+FAMS.map(f=>`<tr><td><b>${f.t}</b><br><small>${f.d}</small></td><td>${CAND.filter(d=>d.fam===f.k).map(d=>`${esc(d.ja)}（${esc(d.id)}）`).join('、')}</td></tr>`).join('');
+}
+function renderList(){
+ if(!ready()){$('#lst').innerHTML='<p class="hint" style="margin-top:0">被疑薬とアレルギーの詳細を入力すると、リスク別に並びます。</p>';return}
+ const ds=CAND.filter(d=>S.route==='all'||d.route===S.route).map(d=>({d,t:evaluate(culs(),d,ctx()).tier})).filter(x=>!S.tierf||x.t===S.tierf);
+ if(!ds.length){$('#lst').innerHTML='<p class="hint" style="margin-top:0">該当する薬剤はありません。</p>';return}
+ $('#lst').innerHTML=TIER.map(ti=>{const g=ds.filter(x=>x.t===ti.k);if(!g.length)return '';return `<section class="grp t-${ti.k}"><h3>${ico(ti.k)}<span>${ti.t}</span><span class="n">${g.length}剤</span></h3><div class="lst">${g.map(({d})=>`<button type="button" data-pick="${esc(d.id)}"${d.id===S.cand?' aria-current="true"':''}><span class="nm">${esc(d.ja)}${oth(d)}</span><span class="ab">${esc(d.id)}</span><span class="rt">${rt(d)}</span></button>`).join('')}</div></section>`}).join('');
+}
+function renderRefs(){
+ let hit=new Set();
+ if(ready()&&S.cand)evaluate(culs(),BYID[S.cand],ctx()).per.forEach(p=>p.refs.forEach(k=>hit.add(k)));
+ $('#refs').innerHTML=REFKEYS.map(k=>`<li id="ref-${k}" class="${hit.has(k)?'hit':''}"><span class="lv">${esc(REFS[k].lv)}</span><span class="rc">${esc(REFS[k].c)}</span> <a href="${esc(REFS[k].u)}" target="_blank" rel="noopener">文献へ</a><span class="ra"><button type="button" class="rb" data-copy="${k}" aria-label="書誌情報をコピー">コピー</button><a class="rb" href="${esc(mailRef(k))}" aria-label="書誌情報をメールで送る">メール</a></span></li>`).join('');
+}
+// 書誌情報のコピー・メール（クリップボードが使えない環境では、書誌情報を選択状態にして手動コピーを促す）
+const refText=k=>REFS[k].c+'\n'+REFS[k].u;
+function mailRef(k){return 'mailto:?subject='+encodeURIComponent('根拠文献（抗菌薬アレルギーチェッカー）')+'&body='+encodeURIComponent(refText(k))}
+function flash(b,m){b.textContent=m;clearTimeout(b._t);b._t=setTimeout(()=>{b.textContent='コピー'},2000)}
+async function copyRef(b){
+ const t=refText(b.dataset.copy);let ok=false;
+ try{await navigator.clipboard.writeText(t);ok=true}catch(_){
+  const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta);ta.select();try{ok=document.execCommand('copy')}catch(_){}ta.remove();
+ }
+ if(ok){flash(b,'コピーしました');return}
+ const sel=getSelection(),rg=document.createRange();rg.selectNodeContents(b.closest('li').querySelector('.rc'));sel.removeAllRanges();sel.addRange(rg);
+ flash(b,'選択しました。手動でコピーしてください');
+}
+function render(){renderSide();renderVerdict();renderList();renderRefs()}
+
+// 検索ドロップダウン（①被疑薬：複数、③投与薬：1つ）
+const norm=s=>s.toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).replace(/[\s・\-\/]/g,'');
+function mkSearch(inp,box,src,pick){
+ let hl=0,hits=[];
+ const show=()=>{const v=norm(inp.value);hits=src().filter(d=>!v||norm(d.ja+d.id+d.en).includes(v)).slice(0,v?12:60);hl=0;
+  box.innerHTML=hits.map((d,i)=>`<button type="button" role="option" class="${i===0?'on':''}" data-i="${i}"><span>${esc(d.ja)}${oth(d)}</span><small>${esc(d.id)}</small></button>`).join('')||'<div class="none">該当なし</div>';box.style.display='block'};
+ const go=d=>{inp.value='';box.style.display='none';pick(d.id)};
+ inp.addEventListener('focus',show);inp.addEventListener('input',show);
+ inp.addEventListener('keydown',e=>{
+  if((e.key==='ArrowDown'||e.key==='ArrowUp')&&hits.length){e.preventDefault();hl=(hl+(e.key==='ArrowDown'?1:-1)+hits.length)%hits.length;[...box.children].forEach((b,i)=>b.classList.toggle('on',i===hl));box.children[hl]?.scrollIntoView({block:'nearest'})}
+  else if(e.key==='Enter'&&hits[hl]){e.preventDefault();go(hits[hl])}
+  else if(e.key==='Escape')box.style.display='none';
+ });
+ box.addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(b)go(hits[+b.dataset.i])});
+ document.addEventListener('click',e=>{if(!box.parentNode.contains(e.target))box.style.display='none'});
+}
+mkSearch($('#q'),$('#dd'),()=>DRUGS.filter(d=>!S.cul.includes(d.id)),id=>{if(!S.cul.includes(id))S.cul.push(id);render()});
+mkSearch($('#q2'),$('#dd2'),()=>CAND.filter(d=>d.id!==S.cand),id=>{S.cand=id;render()});
+
+document.addEventListener('click',e=>{
+ const cp=e.target.closest('[data-copy]');if(cp){copyRef(cp);return}
+ const rm=e.target.closest('[data-rm]');if(rm){S.cul=S.cul.filter(i=>i!==rm.dataset.rm);render();return}
+ const pk=e.target.closest('[data-pick]');if(pk){S.cand=pk.dataset.pick;render();if(ready())$('#verdict').scrollIntoView({behavior:'smooth',block:'start'});return}
+ const sg=e.target.closest('#years button,#tx button,#conf button');if(sg){const k=sg.parentNode.id;S[k]=S[k]===sg.dataset.v?'':sg.dataset.v;render();return}
+ const tf=e.target.closest('#tierf button');if(tf){S.tierf=S.tierf===tf.dataset.v?'':tf.dataset.v;document.querySelectorAll('#tierf button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.tierf));renderList();return}
+ const ro=e.target.closest('#route button');if(ro){S.route=ro.dataset.v;document.querySelectorAll('#route button').forEach(b=>b.setAttribute('aria-pressed',b===ro));renderList();return}
+ if(e.target.closest('[data-clear]')){S.cand='';render();return}
+ if(e.target.id==='reset'){Object.assign(S,{cul:[],rx:'',conf:'',years:'',tx:'',cand:''});render()}
+});
+$('#rx').addEventListener('change',e=>{S.rx=e.target.value;render()});
+renderFam();render();
+const dlg=$('#about');
+$('#about-open').addEventListener('click',()=>dlg.showModal());
+$('#about-close').addEventListener('click',()=>dlg.close());
+dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close()});
+}
+</script>
+</body>
+</html>
